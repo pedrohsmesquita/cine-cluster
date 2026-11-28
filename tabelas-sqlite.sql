@@ -40,7 +40,10 @@ CREATE TABLE IF NOT EXISTS experiments (
     min_ratings    INTEGER NOT NULL,
     model_path     TEXT,
     fill_zero INTEGER NOT NULL CHECK (fill_zero IN (0, 1)),
-    centered INTEGER NOT NULL CHECK (centered IN (0, 1))
+    centered INTEGER NOT NULL CHECK (centered IN (0, 1)),
+    silhouette     REAL    NOT NULL,
+    wcss           REAL    NOT NULL,
+    UNIQUE (fill_zero, centered, k_clusters, seed, min_ratings)
 );
 
 CREATE TABLE IF NOT EXISTS split (
@@ -49,20 +52,6 @@ CREATE TABLE IF NOT EXISTS split (
 );
 
 -- ===== Resultados do treino (todos ligados a um experimento) =====
--- k_selection descreve as metricas de silhueta e cotovela para cada valor de k
--- para um experimento. Do ponto de vista da aplicação, primeiro deve ser
--- determinado todos esses valores e o k ser escolhido, depois o registro em
--- experiments deve ser criado (com o melhor k) e, por fim, deve ser registrado
--- em k_selection os valores da silhueta e do wcss para cada k referente ao
--- experimento criado, permitindo traçar o gráfico de silhueta e cotovelo.
-CREATE TABLE IF NOT EXISTS k_selection (
-    experiment_id  INTEGER NOT NULL REFERENCES experiments(experiment_id),
-    k              INTEGER NOT NULL,
-    silhouette     REAL    NOT NULL,
-    wcss           REAL    NOT NULL,
-    PRIMARY KEY (experiment_id, k)
-);
-
 CREATE TABLE IF NOT EXISTS user_cluster (
     experiment_id  INTEGER NOT NULL REFERENCES experiments(experiment_id),
     user_id        INTEGER NOT NULL REFERENCES users(user_id),
