@@ -1,105 +1,123 @@
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-RECOMMENDATIONS_PATH = (
-    PROJECT_ROOT / "arquivos_orange" / "recomendacoes_todos_teste.csv"
-)
-CENTROIDS_PATH = PROJECT_ROOT / "arquivos_orange" / "centroides.csv"
-REQUIRED_COLUMNS = {
-    "user_id",
-    "cluster",
-    "title",
-    "avg_rating",
-    "n_ratings",
-}
-CENTROID_COLUMNS = {"cluster_id", "n_users", "cluster"}
+from Service.RecomendadorService import RecomendadorService
 
 
-def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
-    missing_files = [
-        path.name
-        for path in (RECOMMENDATIONS_PATH, CENTROIDS_PATH)
-        if not path.is_file()
-    ]
-    if missing_files:
-        raise FileNotFoundError(
-            "Arquivos não encontrados em "
-            f"{RECOMMENDATIONS_PATH.parent}: {', '.join(missing_files)}"
-        )
+DB_PATH = Path(__file__).resolve().parent / "banco.db"
+TOP_N = 5
+NON_GENRE_COLUMNS = {"experiment_id", "cluster_id", "n_users"}
 
-    recommendations = pd.read_csv(RECOMMENDATIONS_PATH)
-    centroids = pd.read_csv(CENTROIDS_PATH)
 
-    missing_columns = REQUIRED_COLUMNS - set(recommendations.columns)
-    if missing_columns:
-        raise ValueError(
-            "Colunas ausentes no arquivo de recomendações: "
-            + ", ".join(sorted(missing_columns))
-        )
-    if recommendations.empty:
-        raise ValueError("O arquivo de recomendações não contém dados.")
-    if recommendations["user_id"].isna().any():
-        raise ValueError("Há user_id vazio no arquivo de recomendações.")
+def query(sql: str, params: tuple = ()) -> pd.DataFrame:
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        return pd.read_sql(sql, conn, params=params)
 
-    missing_centroid_columns = CENTROID_COLUMNS - set(centroids.columns)
-    if missing_centroid_columns:
-        raise ValueError(
-            "Colunas ausentes em centroides.csv: "
-            + ", ".join(sorted(missing_centroid_columns))
-        )
 
-    return recommendations, centroids
+def load_model() -> tuple[pd.Series, pd.DataFrame, pd.DataFrame]:
+    if not DB_PATH.is_file():
+        raise FileNotFoundError(f"Banco não encontrado: {DB_PATH}")
+
+    # O modelo final é o único experimento com model_path preenchido
+    experiments = query(
+        """
+        SELECT experiment_id, k_clusters, min_ratings
+        FROM experiments
+        WHERE model_path IS NOT NULL
+        ORDER BY experiment_id DESC
+        LIMIT 1
+        """
+    )
+    if experiments.empty:
+        raise ValueError("Modelo final não encontrado no banco. Rode o criar_modelo.py.")
+    experiment = experiments.iloc[0]
+    experiment_id = int(experiment["experiment_id"])
+
+    user_clusters = query(
+        "SELECT user_id, cluster_id FROM user_cluster WHERE experiment_id = ? ORDER BY user_id",
+        (experiment_id,),
+    )
+    centroids = query(
+        "SELECT * FROM centroids WHERE experiment_id = ?",
+        (experiment_id,),
+    )
+    if user_clusters.empty or centroids.empty:
+        raise ValueError("O modelo final não tem usuários ou centróides gravados.")
+
+    return experiment, user_clusters, centroids
+
+
+def recommend(
+    user_id: int,
+    cluster_id: int,
+    experiment_id: int,
+    min_ratings: int,
+) -> pd.DataFrame:
+    watched = query(
+        "SELECT user_id, movie_id, rating FROM ratings WHERE user_id = ?",
+        (user_id,),
+    )
+    cluster_stats = query(
+        """
+        SELECT s.movie_id, m.title, s.cluster_id, s.avg_rating, s.n_ratings
+        FROM movie_cluster_stats s
+        JOIN movies m ON m.movie_id = s.movie_id
+        WHERE s.experiment_id = ? AND s.cluster_id = ?
+        """,
+        (experiment_id, cluster_id),
+    )
+    return RecomendadorService(min_ratings).recomendar(
+        user_id, cluster_id, watched, cluster_stats, top_n=TOP_N
+    )
 
 
 def main() -> None:
     st.set_page_config(page_title="Cine Cluster", page_icon="🎬")
     st.title("Recomendações de filmes")
     st.caption(
-        "Demonstração com usuários de teste e resultados calculados pelo modelo."
+        "Demonstração com usuários do dataset e recomendações calculadas pelo modelo."
     )
 
     try:
-        recommendations, centroids = load_results()
+        experiment, user_clusters, centroids = load_model()
     except (
         FileNotFoundError,
         ValueError,
-        pd.errors.EmptyDataError,
-        pd.errors.ParserError,
-        UnicodeDecodeError,
+        sqlite3.Error,
+        pd.errors.DatabaseError,
     ) as error:
         st.error(str(error))
         st.stop()
 
-    user_ids = sorted(recommendations["user_id"].unique(), key=int)
+    experiment_id = int(experiment["experiment_id"])
+    min_ratings = int(experiment["min_ratings"])
+
     selected_user_id = st.selectbox(
-        "Escolha um usuário de teste",
-        user_ids,
+        "Escolha um usuário",
+        user_clusters["user_id"].tolist(),
         format_func=lambda user_id: f"Usuário {int(user_id)}",
     )
-    user_recommendations = recommendations[
-        recommendations["user_id"] == selected_user_id
-    ]
-    cluster = str(user_recommendations["cluster"].iloc[0])
-    cluster_rows = centroids[centroids["cluster"].astype(str) == cluster]
+    selected_user_id = int(selected_user_id)
+    cluster_id = int(
+        user_clusters.loc[
+            user_clusters["user_id"] == selected_user_id, "cluster_id"
+        ].iloc[0]
+    )
+    cluster_rows = centroids[centroids["cluster_id"] == cluster_id]
 
-    st.write(f"Cluster atribuído: **{cluster}**")
+    st.write(f"Cluster atribuído: **Cluster {cluster_id}**")
     if cluster_rows.empty:
-        st.error(f"Não encontrei o perfil de {cluster} em centroides.csv.")
+        st.error(f"Não encontrei o perfil do cluster {cluster_id} na tabela centroids.")
         st.stop()
 
     cluster_row = cluster_rows.iloc[0]
-    st.caption(
-        "No treino e validação, há "
-        f"{int(cluster_row['n_users'])} usuários nesse cluster."
-    )
+    st.caption(f"Há {int(cluster_row['n_users'])} usuários nesse cluster.")
     genre_columns = [
-        column
-        for column in centroids.columns
-        if column not in {"cluster_id", "n_users", "cluster"}
+        column for column in centroids.columns if column not in NON_GENRE_COLUMNS
     ]
     genre_means = pd.to_numeric(
         cluster_row[genre_columns], errors="coerce"
@@ -114,6 +132,13 @@ def main() -> None:
     st.bar_chart(top_genres)
 
     st.subheader("Filmes recomendados")
+
+    user_recommendations = recommend(
+        selected_user_id, cluster_id, experiment_id, min_ratings
+    )
+    if user_recommendations.empty:
+        st.warning("Não há filmes para recomendar a esse usuário.")
+        st.stop()
 
     displayed_recommendations = user_recommendations[
         ["title", "avg_rating", "n_ratings"]
@@ -134,9 +159,9 @@ def main() -> None:
     )
 
     st.caption(
-        "As recomendações foram calculadas previamente com k=6 e mínimo de "
-        "5 avaliações por filme/cluster. Esta tela apenas filtra os usuários "
-        "disponíveis no arquivo."
+        "As recomendações são calculadas na hora com o modelo salvo no banco "
+        f"(k={int(experiment['k_clusters'])}, mínimo de {min_ratings} avaliações "
+        "por filme/cluster). Filmes que o usuário já avaliou não são recomendados."
     )
 
 
