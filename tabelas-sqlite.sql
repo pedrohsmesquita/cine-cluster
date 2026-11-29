@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS experiments (
     centered INTEGER NOT NULL CHECK (centered IN (0, 1)),
     silhouette     REAL    NOT NULL,
     wcss           REAL    NOT NULL,
-    UNIQUE (fill_zero, centered, k_clusters, seed, min_ratings)
+    is_final        INTEGER DEFAULT 0,
+    UNIQUE (fill_zero, centered, k_clusters, seed, min_ratings, is_final)
 );
 
 CREATE TABLE IF NOT EXISTS split (
@@ -56,6 +57,10 @@ CREATE TABLE IF NOT EXISTS user_cluster (
     experiment_id  INTEGER NOT NULL REFERENCES experiments(experiment_id),
     user_id        INTEGER NOT NULL REFERENCES users(user_id),
     cluster_id     INTEGER NOT NULL,
+    action REAL, adventure REAL, animation REAL, childrens REAL, comedy REAL,
+    crime REAL, documentary REAL, drama REAL, fantasy REAL, film_noir REAL,
+    horror REAL, musical REAL, mystery REAL, romance REAL, sci_fi REAL,
+    thriller REAL, war REAL, western REAL,
     PRIMARY KEY (experiment_id, user_id)
 );
 
