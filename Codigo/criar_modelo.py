@@ -72,7 +72,7 @@ with conn:
     centroides.assign(experiment_id=experiment_id).to_sql("centroids", conn, if_exists="append", index=False)
     stats.assign(experiment_id=experiment_id).to_sql("movie_cluster_stats", conn, if_exists="append", index=False)
 
-print(f"Modelo final gravado com experiment_id = {experiment_id}.")
+print(f"Modelo final utilizando todo o dataset foi gravado com experiment_id = {experiment_id}.")
 
 # Salvar o CSV com o vetor de gêneros e o cluster de cada usuário
 csv_usuarios = matriz.copy()

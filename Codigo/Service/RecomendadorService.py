@@ -70,11 +70,9 @@ class RecomendadorService:
         Returns:
             DataFrame com ['movie_id', 'cluster_id', 'avg_rating', 'n_ratings'] dos filmes recomendados.
         """
-        assistidos = set(
-            notas_visiveis_usuario.loc[
-                notas_visiveis_usuario["user_id"] == user_id, "movie_id"
-            ]
-        )
+        assistidos = notas_visiveis_usuario.loc[
+            notas_visiveis_usuario["user_id"] == user_id, "movie_id"
+        ]
 
         candidatos = stats_cluster[
             (stats_cluster["cluster_id"] == cluster_id)
