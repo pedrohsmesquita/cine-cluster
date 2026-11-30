@@ -13,6 +13,7 @@ K = 6
 MIN_RATINGS = 10
 SEED = 42
 CAMINHO_MODELO = Path("../modelo/kmeans_final.joblib")
+CAMINHO_CSV = Path("../arquivos_orange/usuarios_clusters.csv")
 
 conn = sqlite3.connect("banco.db")
 carga = CargaService(conn)
@@ -72,3 +73,11 @@ with conn:
     stats.assign(experiment_id=experiment_id).to_sql("movie_cluster_stats", conn, if_exists="append", index=False)
 
 print(f"Modelo final gravado com experiment_id = {experiment_id}.")
+
+# Salvar o CSV com o vetor de gêneros e o cluster de cada usuário
+csv_usuarios = matriz.copy()
+csv_usuarios["cluster"] = cluster_usuarios["cluster_id"].map(lambda c: f"Cluster {c}").to_numpy()
+CAMINHO_CSV.parent.mkdir(parents=True, exist_ok=True)
+csv_usuarios.reset_index().to_csv(CAMINHO_CSV, index=False)
+
+print(f"Arquivo {CAMINHO_CSV} gerado.")
