@@ -14,7 +14,7 @@ cd Codigo
 python experimento.py
 
 # Criar modelo
-python cirar_modelo.py
+python criar_modelo.py
 
 
 # Rodar aplicação de recomendação
