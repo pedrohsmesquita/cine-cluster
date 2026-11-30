@@ -58,6 +58,18 @@ class RecomendadorService:
         stats_cluster: pd.DataFrame,
         top_n: int = 10,
     ) -> pd.DataFrame:
+        """Recomenda os Top-N filmes mais bem avaliados no cluster que o usuário ainda não viu.
+
+        Args:
+            user_id: ID do usuário.
+            cluster_id: Cluster ao qual o usuário pertence.
+            notas_visiveis_usuario: DataFrame com as avaliações conhecidas ['user_id', 'movie_id', 'rating'].
+            stats_cluster: DataFrame retornado por calcular_estatisticas_cluster.
+            top_n: Quantidade de filmes para recomendar.
+
+        Returns:
+            DataFrame com ['movie_id', 'cluster_id', 'avg_rating', 'n_ratings'] dos filmes recomendados.
+        """
         assistidos = notas_visiveis_usuario.loc[
             notas_visiveis_usuario["user_id"] == user_id, "movie_id"
         ]
